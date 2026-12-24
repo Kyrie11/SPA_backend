@@ -1,0 +1,16 @@
+private/
+staticfiles/
+__pycache__/
+*.py[cod]
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+app.env
+*.log
+*.sql
+*.sql.gz
+*.sqlite3
+.venv/

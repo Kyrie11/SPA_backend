@@ -2,7 +2,21 @@ from pathlib import Path
 import os
 from dotenv import load_dotenv
 BASE_DIR=Path(__file__).resolve().parent.parent
-load_dotenv(os.getenv('SPA_ENV','/etc/shuhe/app.env'),interpolate=False)
+from django.core.exceptions import ImproperlyConfigured
+
+# 无论从哪个工作目录启动，都以项目根目录为基准。保留 SPA_ENV 和测试配置的覆盖能力。
+def project_path(value):
+    path=Path(value).expanduser()
+    return path if path.is_absolute() else BASE_DIR/path
+
+ENV_FILE=project_path(os.environ.get('SPA_ENV') or 'private/app.env')
+load_dotenv(ENV_FILE,interpolate=False)
+for field in ('WX_PRIVATE_PATH','WX_PUBLIC_PATH'):
+    if os.environ.get(field):
+        os.environ[field]=str(project_path(os.environ[field]))
+for field in ('DJANGO_SECRET_KEY','SPA_DOMAIN','DB_PASSWORD'):
+    if not os.environ.get(field):
+        raise ImproperlyConfigured(f'缺少 {field}，请检查 {ENV_FILE} 或进程环境变量')
 SECRET_KEY=os.environ['DJANGO_SECRET_KEY']
 DEBUG=False
 DOMAIN=os.environ['SPA_DOMAIN']

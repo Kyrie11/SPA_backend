@@ -1,17 +1,18 @@
 [Unit]
-Description=Shuhe booking API and operations console
-After=network-online.target mysql.service
+Description=Shuhe Django API and admin (user service)
+
 [Service]
-User=shuhe
-Group=shuhe
-WorkingDirectory=/opt/shuhe
-ExecStart=/opt/shuhe/.venv/bin/gunicorn spa.wsgi:application --bind 127.0.0.1:8910 --workers 2 --threads 3 --timeout 45 --error-logfile -
+Type=simple
+WorkingDirectory=%h/code/SPA_backend
+ExecStart=/bin/bash deploy/spa.sh web
 Restart=on-failure
-RestartSec=4
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
+RestartSec=5s
+TimeoutStopSec=45s
+KillMode=mixed
+UMask=0077
+NoNewPrivileges=yes
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target

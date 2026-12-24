@@ -1,15 +1,12 @@
 [Unit]
-Description=Shuhe payment reconciliation and expiry
-After=network-online.target mysql.service
+Description=Shuhe payment reconciliation (user service)
+
 [Service]
 Type=oneshot
-User=shuhe
-Group=shuhe
-WorkingDirectory=/opt/shuhe
-ExecStart=/opt/shuhe/.venv/bin/python /opt/shuhe/manage.py reconcile
+WorkingDirectory=%h/code/SPA_backend
+ExecStart=/bin/bash deploy/spa.sh reconcile
 TimeoutStartSec=15min
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
+UMask=0077
+NoNewPrivileges=yes
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
