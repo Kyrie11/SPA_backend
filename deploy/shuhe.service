@@ -1,0 +1,17 @@
+[Unit]
+Description=Shuhe booking API and operations console
+After=network-online.target mysql.service
+[Service]
+User=shuhe
+Group=shuhe
+WorkingDirectory=/opt/shuhe
+ExecStart=/opt/shuhe/.venv/bin/gunicorn spa.wsgi:application --bind 127.0.0.1:8910 --workers 2 --threads 3 --timeout 45 --error-logfile -
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+Environment=PYTHONDONTWRITEBYTECODE=1
+[Install]
+WantedBy=multi-user.target

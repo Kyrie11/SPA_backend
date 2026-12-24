@@ -1,0 +1,9 @@
+[Unit]
+Description=Check Shuhe payments every minute
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=shuhe-reconcile.service
+[Install]
+WantedBy=timers.target
