@@ -51,7 +51,10 @@ def _call(action, request):
         logging.warning('PNVS %s status=%s requestId=%s', action, body.code, body.request_id)
     except Exception as exc:
         # SDK 异常的完整字符串可能包含手机号或请求 URL。
-        logging.warning('PNVS %s error=%s', action, type(exc).__name__)
+        error_code = getattr(exc, 'code', '')
+        if not isinstance(error_code, str) or not re.fullmatch('[a-zA-Z0-9_.-]{1,80}', error_code):
+            error_code = '-'
+        logging.warning('PNVS %s error=%s code=%s', action, type(exc).__name__, error_code)
     raise Problem('短信服务未确认，请稍后再试', 502)
 
 

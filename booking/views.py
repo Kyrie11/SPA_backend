@@ -77,7 +77,7 @@ def preview(r,d):
 @endpoint('GET POST')
 def orders(r,d):
     if r.method=='POST':
-        wechat.checkout_ready()
+        wechat.checkout_ready(r.customer)
         auth.limit(('create:'+str(r.customer.pk),60,15))
         return shop.display(shop.create(r.customer.pk,d))
     page=d.get('page','1');need(re.fullmatch('[1-9][0-9]{0,5}',page));start=(int(page)-1)*20
@@ -88,7 +88,7 @@ def operation(r,d,no,action):
     need(action in ('cancel','sync','pay') and re.fullmatch('SH[A-F0-9]{28}',no),'订单请求无效',404)
     uid=r.customer.pk;auth.limit(('payments:'+str(uid),60,30))
     if action=='pay':
-        wechat.checkout_ready()
+        wechat.checkout_ready(r.customer)
         return payments.prepare(no,uid)
     return shop.display(payments.reconcile(no,uid,cancel=action=='cancel'))
 

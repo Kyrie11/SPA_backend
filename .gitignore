@@ -14,3 +14,11 @@ app.env
 *.sql.gz
 *.sqlite3
 .venv/
+*.zip
+*.p8
+*.env.bak*
+*.env.tmp*
+*.crt
+*.cer
+*.der
+*.keystore

@@ -42,16 +42,6 @@ class Command(BaseCommand):
         except Problem as e:
             errors.append(e.message)
         if pay:
-            scope = env.get('WX_PAY_SCOPE', 'allowlist')
-            self.stdout.write('新单和支付范围 '+scope)
-            if scope not in ('allowlist','live'):
-                errors.append('WX_PAY_SCOPE 只支持 allowlist 或 live')
-            if scope == 'allowlist':
-                phones = [p.strip() for p in env.get('SMS_ALLOWLIST','').split(',') if p.strip()]
-                if not phones or not all(re.fullmatch(r'1[3-9][0-9]{9}', p) for p in phones):
-                    errors.append('支付联调需要在 SMS_ALLOWLIST 设置真实测试登录手机号')
-            if options['live'] and scope != 'live':
-                errors.append('WX_PAY_SCOPE 尚未切换为 live')
             try:
                 if not env.get('WX_CERT_PATH'):
                     raise Problem('需要配置商户证书路径',503)
@@ -60,6 +50,15 @@ class Command(BaseCommand):
                 self.stdout.write('证书配对通过，到期时间 '+cert.not_valid_after_utc.isoformat())
             except Problem as e:
                 errors.append(e.message)
+            scope=env.get('WX_PAY_TEST_ONLY','0')
+            if scope=='1':
+                self.stdout.write('支付范围为测试号码，成功支付将真实扣款')
+                if not re.fullmatch(r'1[3-9][0-9]{9}(,1[3-9][0-9]{9})*',env.get('SMS_ALLOWLIST','')):
+                    errors.append('支付白名单缺失或格式错误')
+                if options['live']:
+                    errors.append('支付仍处于白名单模式')
+            elif scope!='0':
+                errors.append('WX_PAY_TEST_ONLY 格式不正确')
             if env.get('WX_PAY_ENABLED') != '1':
                 if options['live']:
                     errors.append('WX_PAY_ENABLED 未开启')

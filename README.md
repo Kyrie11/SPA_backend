@@ -4,7 +4,7 @@
 
 ## 1. 更新文件与保留已有配置
 
-**本版支付、短信与域名升级以压缩包根目录的《上线指南.md》为准。** 旧站先备份代码、private、环境文件、迁移历史和数据库。先解压到临时目录核对差异。升级时合并 booking（保留原有 migrations）、spa、deploy、requirements.txt 和文档，勿把 private 纳入版本库或发给他人。新代码需要新依赖，先在目标环境执行 `python -m pip install -r requirements.txt` 和 `python -m pip check`。
+**本版支付、短信与域名升级以 docs/shuqingjz.md 为准。** 旧站先备份代码、private、环境文件、迁移历史和数据库。先解压到临时目录核对差异。升级时合并 booking（保留原有 migrations）、spa、deploy、requirements.txt 和文档，勿把 private 纳入版本库或发给他人。新代码需要新依赖，先在目标环境执行 `python -m pip install -r requirements.txt` 和 `python -m pip check`。
 
 如果以前已经有配置文件，**在 init 前**用已有读取权限迁移到项目 private/app.env，保留原 DJANGO_SECRET_KEY、数据库连接和商户参数。没有读取权限时请管理员安全移交，不要在聊天中粘贴。示例（源文件须可读，目标不存在）：
 
@@ -14,7 +14,7 @@ install -d -m 700 private
 test ! -e private/app.env && install -m 600 /实际可读的旧配置路径/app.env private/app.env
 ```
 
-商户证书、商户私钥和微信支付公钥分别放入 private/apiclient_cert.pem、private/apiclient_key.pem、private/pub_key.pem。权限 600。路径相对项目根目录解析，也支持绝对路径。勿复制 Nginx 的 TLS 私钥到项目。
+使用 deploy/setup_site.py 导入新商户证书及私钥，位于 private/ 内。微信支付公钥随仓库保存于 deploy/wechat/pub_key.pub。服务器配置路径相对项目根目录解析，也支持绝对路径。不要复制 Nginx 的 TLS 私钥到项目。
 
 ## 2. 初始化（只需要已安装好的 Conda 和依赖）
 

@@ -57,8 +57,13 @@ def keys():
     return priv,pub
 
 
-def checkout_ready():
+def checkout_ready(customer):
     need(env.get('WX_PAY_ENABLED')=='1','商户暂未开放支付',503)
+    test_only=env.get('WX_PAY_TEST_ONLY','0')
+    need(test_only in ('0','1'),'请核对支付范围配置',503)
+    if test_only=='1':
+        allowed={n.strip() for n in env.get('SMS_ALLOWLIST','').split(',') if n.strip()}
+        need(customer.phone in allowed,'当前仅向授权体验账号开放支付',403)
     api_domain()
     keys()
 
@@ -94,8 +99,7 @@ def call(method,path,data=None):
     headers={'Authorization':auth,'Wechatpay-Serial':env['WX_PUBLIC_ID'],'Accept':'application/json','Content-Type':'application/json','User-Agent':'ShuheBooking/1.0'}
     try:
         r=requests.request(method,'https://api.mch.weixin.qq.com'+path,headers=headers,data=body,timeout=(2,5),allow_redirects=False)
-        logging.getLogger('django.wechatpay').log(logging.WARNING if r.status_code>=400 else logging.INFO,
-            'WeChat Pay Request-ID=%s status=%s',r.headers.get('Request-ID','-'),r.status_code)
+        if r.status_code>=400:logging.warning('WeChat Pay Request-ID=%s status=%s',r.headers.get('Request-ID','-'),r.status_code)
         verify(r.headers,r.content)
         result=r.json() if r.content else {}
         expected=204 if path.endswith('/close') else 200

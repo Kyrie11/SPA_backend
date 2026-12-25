@@ -289,3 +289,15 @@ class MerchantTests(TestCase):
             self.assertEqual(self.post('cancel').status_code,502)
         self.assertEqual(Order.objects.get().status,'pending')
         self.assertFalse(Receipt.objects.exists())
+
+    @patch.dict(os.environ, WX_PAY_TEST_ONLY='1', SMS_ALLOWLIST='13900000000')
+    def test_restrict_existing_session_and_leave_callback_open(self):
+        self.assertEqual(self.post(data=self.fields).status_code,403)
+        self.assertFalse(Order.objects.exists())
+        with patch.dict(os.environ, SMS_ALLOWLIST=self.user.phone):
+            self.begin()
+        self.assertEqual(self.post('pay').status_code,403)
+        self.state='SUCCESS'
+        with patch.dict(os.environ, WX_PAY_ENABLED='0'):
+            self.assertEqual(self.notice().status_code,204)
+            self.assertEqual(self.post('sync').json()['status'],'booked')

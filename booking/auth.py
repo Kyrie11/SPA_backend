@@ -26,20 +26,7 @@ def session(request):
     header=request.headers.get('Authorization','')
     need(header.startswith('Bearer ') and len(header)<180,'请先登录',401)
     token=Token.objects.select_related('user').filter(pk=digest('session',header[7:]),expires__gt=tz.now()).first()
-    need(token,'请重新登录',401)
-    # 已有会话不会因限制发短信而失效，单独限制新下单、调起收银台。
-    if request.method=='POST' and (request.path_info=='/api/orders' or
-            re.fullmatch(r'/api/orders/[^/]+/pay',request.path_info)):
-        allow_checkout(token.user.phone)
-    return token
-
-
-def allow_checkout(login_phone):
-    scope=os.getenv('WX_PAY_SCOPE','allowlist')
-    need(scope in ('allowlist','live'),'请检查支付开放范围',503)
-    if scope=='allowlist':
-        allowed={p.strip() for p in os.getenv('SMS_ALLOWLIST','').split(',') if p.strip()}
-        need(login_phone in allowed,'当前仅对指定测试账号开放下单与支付',403)
+    need(token,'请重新登录',401);return token
 
 @transaction.atomic
 def limit(*rules):
@@ -56,8 +43,15 @@ def identity(data,ip):
     need(os.getenv('WX_APP_SECRET') and os.getenv('WX_APPID'),'尚未配置微信登录',503)
     try:
         r=requests.get('https://api.weixin.qq.com/sns/jscode2session',params={'appid':os.environ['WX_APPID'],'secret':os.environ['WX_APP_SECRET'],'js_code':code,'grant_type':'authorization_code'},timeout=(2,5),allow_redirects=False)
-        oid=r.json().get('openid') if r.status_code==200 else None
-    except Exception:oid=None
+        info=r.json() if r.status_code==200 else {}
+        oid=info.get('openid')
+        err=info.get('errcode',0)
+        if err or not oid:
+            logging.warning('WeChat login status=%s errcode=%s',r.status_code,err if isinstance(err,int) else 'invalid')
+            oid=None
+    except Exception as exc:
+        logging.warning('WeChat login error=%s',type(exc).__name__)
+        oid=None
     need(isinstance(oid,str) and 8<=len(oid)<=100,'微信身份校验失败，请重试',403)
     return p,oid
 
@@ -70,16 +64,10 @@ def send(data,ip):
     # 复用旧字段保存随机流水号。发送前先作废旧挑战，超时不恢复，避免新码被旧微信使用。
     ref='pn1:'+secrets.token_hex(12)
     now=tz.now()
-    # 清理任务会删除已过期记录。发送中使用不可核验的前缀而不是立即过期，避免误删。
-    pending='sending:'+ref[4:]
     Challenge.objects.update_or_create(phone=p,defaults={
-        'owner':digest('owner',oid),'attempts':0,'expires':now+timedelta(minutes=5),'digest':pending})
-    try:
-        pnvs.send(p,ref[4:])
-    except Exception:
-        Challenge.objects.filter(pk=p,digest=pending).update(expires=now)
-        raise
-    changed=Challenge.objects.filter(pk=p,digest=pending,expires__gt=tz.now()).update(digest=ref)
+        'owner':digest('owner',oid),'attempts':0,'expires':now,'digest':ref})
+    pnvs.send(p,ref[4:])
+    changed=Challenge.objects.filter(pk=p,digest=ref).update(expires=now+timedelta(minutes=5))
     need(changed,'验证码已更新，请重新获取',409)
     return {'sent':True,'expiresIn':300,'retryAfter':60}
 

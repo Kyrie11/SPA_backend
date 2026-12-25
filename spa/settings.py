@@ -22,10 +22,6 @@ DEBUG=False
 DOMAIN=os.environ['SPA_DOMAIN']
 API_DOMAIN=os.getenv('SPA_API_DOMAIN','').strip().lower()
 ALLOWED_HOSTS=[DOMAIN,'127.0.0.1','localhost']+([API_DOMAIN] if API_DOMAIN else [])
-# 原 IP 入口可选。只接受单一 IP，不能用通配符。域名与 IP 各自使用同源表单。
-if os.getenv('SPA_ADMIN_IP','').strip():
-    from ipaddress import IPv4Address
-    ALLOWED_HOSTS.append(str(IPv4Address(os.environ['SPA_ADMIN_IP'].strip())))
 CSRF_TRUSTED_ORIGINS=['https://'+DOMAIN]
 SECURE_PROXY_SSL_HEADER=('HTTP_X_FORWARDED_PROTO','https')
 SECURE_SSL_REDIRECT=True
