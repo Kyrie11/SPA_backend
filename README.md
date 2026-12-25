@@ -4,7 +4,7 @@
 
 ## 1. 更新文件与保留已有配置
 
-旧站先备份代码、private、环境文件、迁移历史和数据库。先解压到临时目录核对差异。若服务器代码与上传原包一致，只需更新 spa/settings.py、deploy/ 下的同名文件和新脚本；README.md、docs/、.gitignore 可按需合并。不要删除旧的 booking/migrations/0001_initial.py，不要把 private/ 纳入版本库或打包分享。若目录属于 root，请让管理员一次性移交此项目的所有权，不要扩大整个 home 的权限。
+**本版支付、短信与域名升级以压缩包根目录的《上线指南.md》为准。** 旧站先备份代码、private、环境文件、迁移历史和数据库。先解压到临时目录核对差异。升级时合并 booking（保留原有 migrations）、spa、deploy、requirements.txt 和文档，勿把 private 纳入版本库或发给他人。新代码需要新依赖，先在目标环境执行 `python -m pip install -r requirements.txt` 和 `python -m pip check`。
 
 如果以前已经有配置文件，**在 init 前**用已有读取权限迁移到项目 private/app.env，保留原 DJANGO_SECRET_KEY、数据库连接和商户参数。没有读取权限时请管理员安全移交，不要在聊天中粘贴。示例（源文件须可读，目标不存在）：
 
@@ -14,7 +14,7 @@ install -d -m 700 private
 test ! -e private/app.env && install -m 600 /实际可读的旧配置路径/app.env private/app.env
 ```
 
-有微信支付文件时同样安全复制到 private/apiclient_key.pem 和 private/wechatpay_public.pem，权限 600，并把旧配置的 WX_PRIVATE_PATH、WX_PUBLIC_PATH 改为 deploy/app.env.example 中的相对路径。它们相对项目根目录解析；绝对路径也支持。不要复制系统 HTTPS 私钥到项目。若是新部署，直接从第 2 步开始。
+商户证书、商户私钥和微信支付公钥分别放入 private/apiclient_cert.pem、private/apiclient_key.pem、private/pub_key.pem。权限 600。路径相对项目根目录解析，也支持绝对路径。勿复制 Nginx 的 TLS 私钥到项目。
 
 ## 2. 初始化（只需要已安装好的 Conda 和依赖）
 
@@ -48,17 +48,16 @@ bash deploy/spa.sh check
 python manage.py showmigrations booking
 ```
 
-**新空库且代码中尚无迁移**，首次执行下面命令，生成文件须保存进版本管理：
+**仅新空库**，包内已附初始迁移。
 
 ```bash
-python manage.py makemigrations booking
 python manage.py migrate --plan
 python manage.py migrate
 python manage.py seed
 python manage.py createsuperuser
 ```
 
-**旧库**：先带回旧的迁移文件，查看 `python manage.py migrate --plan`。本次仅改部署配置，没有变更模型。不重复初始化，不对旧库重新生成初始迁移。旧库有表但迁移文件缺失时停止并恢复原迁移文件。正常只需 `python manage.py migrate --check`。首次建表后 DBA 可撤销 CREATE、ALTER、INDEX、DROP、REFERENCES，后续结构迁移单独授权。没有管理员账号时再运行 createsuperuser。
+**旧库**：先带回旧的迁移文件，查看 `python manage.py migrate --plan`。本次不变更模型。不重复初始化，不对旧库重新生成初始迁移。旧库有表但迁移文件缺失时停止并恢复原迁移文件。正常只需 `python manage.py migrate --check`。首次建表后 DBA 可撤销 CREATE、ALTER、INDEX、DROP、REFERENCES，后续结构迁移单独授权。没有管理员账号时再运行 createsuperuser。
 
 ## 4. 静态文件和 Nginx
 
@@ -123,4 +122,4 @@ systemctl --user list-timers shuhe-reconcile.timer
 journalctl --user -u shuhe-reconcile.service -n 50 --no-pager
 ```
 
-payments 先执行 preflight，本地检查不证明远端权限正确。此命令只在 Web 服务安装完毕后运行。若是已上线的迁移，须及时切换旧定时器并核实运行。本项目 API 和表结构见 DATABASE.md，业务与验收细节参考 docs/legacy-deployment.md 第 7–9 节；不要使用其中的旧系统命令。
+payments 先执行 preflight，本地检查不证明远端权限正确。此命令只在 Web 服务安装完毕后运行。若是已上线的迁移，须及时切换旧定时器并核实运行。本项目 API 和表结构见 DATABASE.md。正式启用前再执行 `python manage.py preflight --live`，确保短信和支付开关均就绪。

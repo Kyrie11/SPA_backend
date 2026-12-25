@@ -99,6 +99,6 @@ PY
     fail '未通过健康检查，请执行 journalctl --user -u shuhe.service -n 60 --no-pager。' ;;
   payments)
     if systemctl is-active --quiet shuhe-reconcile.timer || systemctl is-active --quiet shuhe-reconcile.service; then fail '旧系统对账任务仍在运行，不能开启第二套。'; fi
-    "$py" manage.py preflight
+    "$py" manage.py preflight --only pay
     systemctl --user enable --now shuhe-reconcile.timer ;;
 esac

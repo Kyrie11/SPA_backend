@@ -26,7 +26,20 @@ def session(request):
     header=request.headers.get('Authorization','')
     need(header.startswith('Bearer ') and len(header)<180,'请先登录',401)
     token=Token.objects.select_related('user').filter(pk=digest('session',header[7:]),expires__gt=tz.now()).first()
-    need(token,'请重新登录',401);return token
+    need(token,'请重新登录',401)
+    # 已有会话不会因限制发短信而失效，单独限制新下单、调起收银台。
+    if request.method=='POST' and (request.path_info=='/api/orders' or
+            re.fullmatch(r'/api/orders/[^/]+/pay',request.path_info)):
+        allow_checkout(token.user.phone)
+    return token
+
+
+def allow_checkout(login_phone):
+    scope=os.getenv('WX_PAY_SCOPE','allowlist')
+    need(scope in ('allowlist','live'),'请检查支付开放范围',503)
+    if scope=='allowlist':
+        allowed={p.strip() for p in os.getenv('SMS_ALLOWLIST','').split(',') if p.strip()}
+        need(login_phone in allowed,'当前仅对指定测试账号开放下单与支付',403)
 
 @transaction.atomic
 def limit(*rules):
@@ -40,7 +53,7 @@ def limit(*rules):
 def identity(data,ip):
     p=phone(data.get('phone'));code=text(data.get('wxCode'),160)
     limit(('wx:'+ip,60,40))
-    need(os.getenv('WX_APP_SECRET'),'尚未配置微信登录',503)
+    need(os.getenv('WX_APP_SECRET') and os.getenv('WX_APPID'),'尚未配置微信登录',503)
     try:
         r=requests.get('https://api.weixin.qq.com/sns/jscode2session',params={'appid':os.environ['WX_APPID'],'secret':os.environ['WX_APP_SECRET'],'js_code':code,'grant_type':'authorization_code'},timeout=(2,5),allow_redirects=False)
         oid=r.json().get('openid') if r.status_code==200 else None
@@ -48,39 +61,51 @@ def identity(data,ip):
     need(isinstance(oid,str) and 8<=len(oid)<=100,'微信身份校验失败，请重试',403)
     return p,oid
 
-def dispatch(p,code):
-    from alibabacloud_dysmsapi20170525.client import Client
-    from alibabacloud_dysmsapi20170525.models import SendSmsRequest
-    from alibabacloud_tea_openapi.models import Config
-    from alibabacloud_tea_util.models import RuntimeOptions
-    env=os.environ
-    config=Config(access_key_id=env['ALIBABA_CLOUD_ACCESS_KEY_ID'],access_key_secret=env['ALIBABA_CLOUD_ACCESS_KEY_SECRET'])
-    config.endpoint='dysmsapi.aliyuncs.com'
-    req=SendSmsRequest(phone_numbers=p,sign_name=env['SMS_SIGN'],template_code=env['SMS_TEMPLATE'],template_param=json.dumps({env.get('SMS_CODE_FIELD','code'):code}))
-    r=Client(config).send_sms_with_options(req,RuntimeOptions(connect_timeout=3000,read_timeout=6000,autoretry=False))
-    if r.body.code!='OK':
-        logging.warning('SMS rejected: %s',r.body.code);raise ValueError()
-
 def send(data,ip):
+    from . import pnvs
+    pnvs.validate(phone(data.get('phone')))
     p,oid=identity(data,ip)
-    need(all(os.getenv(k) for k in ['ALIBABA_CLOUD_ACCESS_KEY_ID','ALIBABA_CLOUD_ACCESS_KEY_SECRET','SMS_SIGN','SMS_TEMPLATE']),'短信服务未配置',503)
-    limit(('minute:'+p,60,1),('phone:'+p,86400,8),('oid:'+oid,86400,10),('ip:'+ip,3600,25),('total',86400,int(os.getenv('SMS_DAILY_LIMIT','300'))))
-    code=f'{secrets.randbelow(1000000):06d}'
-    try:dispatch(p,code)
-    except Exception:raise Problem('短信未确认发送，请稍后重试',502) from None
-    Challenge.objects.update_or_create(phone=p,defaults={'owner':digest('owner',oid),'attempts':0,'expires':tz.now()+timedelta(minutes=5),'digest':digest('otp',p,oid,code)})
-    return {'sent':True}
+    limit(('minute:'+p,60,1),('phone:'+p,86400,8),('oid:'+oid,86400,10),
+          ('ip:'+ip,3600,25),('total',86400,int(os.getenv('SMS_DAILY_LIMIT','300'))))
+    # 复用旧字段保存随机流水号。发送前先作废旧挑战，超时不恢复，避免新码被旧微信使用。
+    ref='pn1:'+secrets.token_hex(12)
+    now=tz.now()
+    # 清理任务会删除已过期记录。发送中使用不可核验的前缀而不是立即过期，避免误删。
+    pending='sending:'+ref[4:]
+    Challenge.objects.update_or_create(phone=p,defaults={
+        'owner':digest('owner',oid),'attempts':0,'expires':now+timedelta(minutes=5),'digest':pending})
+    try:
+        pnvs.send(p,ref[4:])
+    except Exception:
+        Challenge.objects.filter(pk=p,digest=pending).update(expires=now)
+        raise
+    changed=Challenge.objects.filter(pk=p,digest=pending,expires__gt=tz.now()).update(digest=ref)
+    need(changed,'验证码已更新，请重新获取',409)
+    return {'sent':True,'expiresIn':300,'retryAfter':60}
+
 
 def authenticate(data,ip):
-    code=text(data.get('code'),6);need(re.fullmatch('[0-9]{6}',code),'请输入六位验证码')
-    p,oid=identity(data,ip);limit(('verify:'+p,600,15),('verifyip:'+ip,600,60))
+    from . import pnvs
+    code=text(data.get('code'),6)
+    need(re.fullmatch('[0-9]{6}',code),'请输入六位验证码')
+    pnvs.validate(phone(data.get('phone')))
+    p,oid=identity(data,ip)
+    limit(('verify:'+p,600,15),('verifyip:'+ip,600,60))
+    problem=None
     ok=False
     with transaction.atomic():
-        c=Challenge.objects.select_for_update().filter(pk=p,expires__gt=tz.now(),attempts__lt=5,owner=digest('owner',oid)).first()
+        c=Challenge.objects.select_for_update().filter(
+            pk=p,expires__gt=tz.now(),attempts__lt=5,owner=digest('owner',oid),
+            digest__startswith='pn1:').first()
         if c:
-            ok=hmac.compare_digest(c.digest,digest('otp',p,oid,code))
+            c.attempts+=1
+            c.save(update_fields=['attempts'])
+            try:
+                ok=pnvs.verify(p,c.digest[4:],code) and c.expires>tz.now()
+            except Problem as exc:
+                problem=exc
             if ok:c.delete()
-            else:c.attempts+=1;c.save(update_fields=['attempts'])
+    if problem:raise problem
     need(ok,'验证码无效或过期，请重新获取',403)
     with transaction.atomic():
         u=Customer.objects.select_for_update().filter(phone=p).first()

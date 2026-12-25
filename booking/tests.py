@@ -25,7 +25,7 @@ class BookingTest(TestCase):
         with self.assertRaises(auth.Problem):payments.reconcile(o.pk,self.v.pk,True)
         payments.reconcile(o.pk,self.u.pk,True);shop.create(self.v.pk,self.d)
     def test_payment(self):
-        o=shop.create(self.u.pk,self.d);d=self.paid(o)
+        o=shop.create(self.u.pk,self.d);o.attempted=tz.now();o.save();d=self.paid(o)
         with self.assertRaises(auth.Problem):payments.accept(dict(d,amount={'currency':'CNY','total':1}),'bad')
         payments.accept(d,'n1');payments.accept(d,'n1');self.assertEqual(Receipt.objects.count(),1)
         self.u.refresh_from_db();self.assertTrue(self.u.first_paid);self.assertEqual(len(shop.choices(self.u,self.d)[1]),1)
@@ -40,14 +40,17 @@ class BookingTest(TestCase):
         with patch('booking.wechat.query',side_effect=auth.Problem('network')):
             with self.assertRaises(auth.Problem):payments.reconcile(o.pk,self.u.pk,True)
         o.refresh_from_db();self.assertEqual(o.status,'pending')
+    @patch.dict('os.environ',SMS_MODE='live',SMS_SIGN='test',SMS_TEMPLATE='100001',
+                ALIBABA_CLOUD_ACCESS_KEY_ID='test',ALIBABA_CLOUD_ACCESS_KEY_SECRET='test')
     def test_otp_once(self):
         p=self.u.phone;oid=self.u.openid
-        Challenge.objects.create(phone=p,owner=auth.digest('owner',oid),expires=tz.now()+timedelta(minutes=5),digest=auth.digest('otp',p,oid,'003212'))
-        with patch('booking.auth.identity',return_value=(p,oid)):
-            with self.assertRaises(auth.Problem):auth.authenticate({'code':'999999'},'local')
+        Challenge.objects.create(phone=p,owner=auth.digest('owner',oid),expires=tz.now()+timedelta(minutes=5),digest='pn1:offline-test')
+        with patch('booking.auth.identity',return_value=(p,oid)),patch('booking.pnvs.verify',side_effect=[False,True]) as verify:
+            with self.assertRaises(auth.Problem):auth.authenticate({'phone':p,'code':'999999'},'local')
             self.assertEqual(Challenge.objects.get().attempts,1)
-            self.assertIn('token',auth.authenticate({'code':'003212'},'local'))
-            with self.assertRaises(auth.Problem):auth.authenticate({'code':'003212'},'local')
+            self.assertIn('token',auth.authenticate({'phone':p,'code':'003212'},'local'))
+            with self.assertRaises(auth.Problem):auth.authenticate({'phone':p,'code':'003212'},'local')
+            self.assertEqual(verify.call_count,2)
     def test_unauthorized(self):
         self.assertEqual(self.client.get('/api/orders').status_code,401)
         self.assertEqual(self.client.post('/api/pay/notify',{},content_type='application/json').status_code,400)

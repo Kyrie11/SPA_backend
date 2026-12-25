@@ -6,7 +6,7 @@
 |---|---|
 |booking_customer|手机号和 OpenID 分别唯一；自定义用户名、会员、默认联系地址和首次支付确认时间|
 |booking_token|14 天不透明会话只存摘要，退出或再次登录吊销|
-|booking_challenge|每手机号一个验证码摘要，绑定微信身份，5 分钟、最多 5 次|
+|booking_challenge|每手机号一个随机请求流水号（复用 digest 字段）与微信身份摘要，5 分钟、最多 5 次，验证码由阿里云生成核验|
 |booking_quota|手机号、微信、IP、总量等原子限频窗口，不存原始 IP|
 |booking_service|服务编号与小程序一致，单价 DECIMAL 元、时长与上下架|
 |booking_staff|技师编号、名字、接单开关；行锁串行化预约检查|
@@ -34,4 +34,4 @@
 |POST /orders/{id}/pay、/sync、/cancel|发起支付、查单、未付取消|
 |POST /pay/notify|微信支付验签、解密、校验交易主体与金额、幂等确认|
 
-普通直连商户 APIv3 参考：https://pay.wechatpay.cn/doc/v3/merchant/4012791911 、https://pay.wechatpay.cn/doc/v3/merchant/4013053249 。阿里云：https://help.aliyun.com/zh/sms/developer-reference/using-python-openapi-example 。Django：https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/ 。
+普通直连商户 APIv3 参考：https://pay.wechatpay.cn/doc/v3/merchant/4012791911 、https://pay.wechatpay.cn/doc/v3/merchant/4013053249 。阿里云：https://help.aliyun.com/zh/pnvs/developer-reference/the-server-integration-1 。Django：https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/ 。

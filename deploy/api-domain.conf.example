@@ -1,0 +1,24 @@
+# 在 Nginx http 上下文单独新增此站点。将三处 api.example.com 替换为备案域名，按实际修正证书路径。
+limit_req_zone $binary_remote_addr zone=shuhe_api_auth:10m rate=20r/m;
+server {
+    listen 443 ssl;
+    server_name api.example.com;
+    ssl_certificate /etc/letsencrypt/live/api.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    client_max_body_size 128k;
+    access_log off;
+    limit_req_status 429;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_read_timeout 40s;
+    location ~ ^/api/(sms|login)$ {
+        limit_req zone=shuhe_api_auth burst=8 nodelay;
+        proxy_pass http://127.0.0.1:8910;
+    }
+    location /api/ { proxy_pass http://127.0.0.1:8910; }
+    location / { return 404; }
+}

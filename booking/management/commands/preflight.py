@@ -1,17 +1,81 @@
-from django.core.management.base import BaseCommand,CommandError
+import os
+import re
+from pathlib import Path
+
 from django.conf import settings
-from booking.wechat import keys
-import os,re
+from django.core.management.base import BaseCommand, CommandError
+
+from booking import wechat, pnvs
+from booking.auth import Problem
+
+
 class Command(BaseCommand):
-    help='离线检查配置，不会扣款或发短信'
-    def handle(self,*args,**kwargs):
-        for k in 'WX_APPID WX_APP_SECRET WX_MCH_ID WX_SERIAL WX_PUBLIC_ID WX_PRIVATE_PATH WX_PUBLIC_PATH WX_V3_KEY ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET SMS_SIGN SMS_TEMPLATE'.split():
-            if not os.getenv(k):raise CommandError('未配置 '+k)
-        if len(settings.SECRET_KEY)<50 or 'example.com' in settings.DOMAIN:raise CommandError('请修改域名和 Django 密钥')
+    help = '离线检查，不向微信或阿里云发送请求'
+
+    def add_arguments(self, parser):
+        parser.add_argument('--only', choices=('sms', 'pay', 'all'), default='all')
+        parser.add_argument('--live', action='store_true', help='要求所选通道已对外开放')
+
+    def handle(self, *args, **options):
+        pay = options['only'] != 'sms'
+        sms = options['only'] != 'pay'
+        errors = []
+        env = os.environ
+        required = ['WX_APPID', 'WX_APP_SECRET']
+        if pay:
+            required.extend('WX_MCH_ID WX_CERT_PATH WX_PRIVATE_PATH WX_PUBLIC_PATH WX_PUBLIC_ID WX_V3_KEY'.split())
+        if sms:
+            required.extend('ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET SMS_SIGN SMS_TEMPLATE'.split())
+        for k in required:
+            if not env.get(k, '').strip():
+                errors.append('缺少 '+k)
+        if len(settings.SECRET_KEY) < 50:
+            errors.append('请使用强随机 DJANGO_SECRET_KEY')
+        if not re.fullmatch('wx[0-9a-fA-F]{16}', env.get('WX_APPID', '')):
+            errors.append('WX_APPID 格式不正确')
+        for file in [settings.ENV_FILE] + ([env.get('WX_PRIVATE_PATH')] if pay else []):
+            if file and Path(file).exists() and Path(file).stat().st_mode & 0o077:
+                errors.append('环境文件和商户私钥应仅限所有者读取，检查 chmod 600')
         try:
-            keys()
-            from alibabacloud_dysmsapi20170525.client import Client
-            from alibabacloud_tea_util.models import RuntimeOptions
-            from alibabacloud_tea_openapi.models import Config
-        except Exception as e:raise CommandError('证书或 SDK 配置异常：'+type(e).__name__) from None
-        self.stdout.write('本地文件和必要字段已读取，未验证商户绑定、密钥归属或远端权限。')
+            host = wechat.api_domain()
+            self.stdout.write('API 主机 '+host)
+        except Problem as e:
+            errors.append(e.message)
+        if pay:
+            scope = env.get('WX_PAY_SCOPE', 'allowlist')
+            self.stdout.write('新单和支付范围 '+scope)
+            if scope not in ('allowlist','live'):
+                errors.append('WX_PAY_SCOPE 只支持 allowlist 或 live')
+            if scope == 'allowlist':
+                phones = [p.strip() for p in env.get('SMS_ALLOWLIST','').split(',') if p.strip()]
+                if not phones or not all(re.fullmatch(r'1[3-9][0-9]{9}', p) for p in phones):
+                    errors.append('支付联调需要在 SMS_ALLOWLIST 设置真实测试登录手机号')
+            if options['live'] and scope != 'live':
+                errors.append('WX_PAY_SCOPE 尚未切换为 live')
+            try:
+                if not env.get('WX_CERT_PATH'):
+                    raise Problem('需要配置商户证书路径',503)
+                wechat.keys()
+                cert = wechat.credentials()[0]
+                self.stdout.write('证书配对通过，到期时间 '+cert.not_valid_after_utc.isoformat())
+            except Problem as e:
+                errors.append(e.message)
+            if env.get('WX_PAY_ENABLED') != '1':
+                if options['live']:
+                    errors.append('WX_PAY_ENABLED 未开启')
+                else:
+                    self.stdout.write('注意：新订单和拉起支付开关未开启')
+        if sms:
+            try:
+                pnvs.validate()
+                pnvs.client()
+                self.stdout.write('短信模式 '+env['SMS_MODE'])
+                if options['live'] and env['SMS_MODE'] != 'live':
+                    errors.append('短信尚未切换至 live')
+            except Problem as e:
+                errors.append(e.message)
+            except Exception as e:
+                errors.append('短信 SDK 初始化失败 '+type(e).__name__)
+        if errors:
+            raise CommandError('请逐项检查\n- '+'\n- '.join(errors))
+        self.stdout.write('离线检查通过。未验证微信公钥归属、远端授权、域名连通性或实际交易。')
