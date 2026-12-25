@@ -4,3 +4,7 @@
 *.timer text eol=lf
 *.pub text eol=lf
 *.py text eol=lf
+
+*.sealed binary
+
+*.inc text eol=lf

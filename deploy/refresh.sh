@@ -12,6 +12,7 @@ fi
 "$CONDA_PREFIX/bin/python" -m pip install -r requirements.txt
 "$CONDA_PREFIX/bin/python" -m pip check
 bash deploy/spa.sh init
+if [[ -f booking/test_rollout.py ]]; then echo "检测到额外的 booking/test_rollout.py，将与包内全部测试一起执行"; fi
 bash deploy/spa.sh test
 python manage.py check --database default
 python manage.py migrate --check

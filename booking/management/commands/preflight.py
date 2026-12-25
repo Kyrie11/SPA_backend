@@ -67,7 +67,12 @@ class Command(BaseCommand):
         if sms:
             try:
                 pnvs.validate()
-                pnvs.client()
+                if pnvs.provider() == 'sms':
+                    from booking import cloud_sms
+                    cloud_sms.client()
+                else:
+                    pnvs.client()
+                self.stdout.write('短信产品 '+pnvs.provider())
                 self.stdout.write('短信模式 '+env['SMS_MODE'])
                 if options['live'] and env['SMS_MODE'] != 'live':
                     errors.append('短信尚未切换至 live')

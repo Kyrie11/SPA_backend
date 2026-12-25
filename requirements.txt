@@ -7,3 +7,4 @@ python-dotenv>=1.0,<2
 alibabacloud-dypnsapi20170525==3.0.0
 alibabacloud-tea-openapi>=0.4.8,<1
 darabonba-core>=1.0.0,<2
+alibabacloud-dysmsapi20170525==5.1.0

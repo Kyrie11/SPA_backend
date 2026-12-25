@@ -1,0 +1,8 @@
+{
+  "Version": "1",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["dysms:SendSms"],
+    "Resource": "*"
+  }]
+}

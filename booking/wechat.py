@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from cryptography.hazmat.primitives.asymmetric import padding,rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.conf import settings
-from .auth import need,Problem
+from .auth import need,Problem,allow_checkout
 from .commerce import CST
 
 env=os.environ
@@ -59,11 +59,7 @@ def keys():
 
 def checkout_ready(customer):
     need(env.get('WX_PAY_ENABLED')=='1','商户暂未开放支付',503)
-    test_only=env.get('WX_PAY_TEST_ONLY','0')
-    need(test_only in ('0','1'),'请核对支付范围配置',503)
-    if test_only=='1':
-        allowed={n.strip() for n in env.get('SMS_ALLOWLIST','').split(',') if n.strip()}
-        need(customer.phone in allowed,'当前仅向授权体验账号开放支付',403)
+    allow_checkout(customer.phone)
     api_domain()
     keys()
 

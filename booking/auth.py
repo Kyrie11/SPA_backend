@@ -55,19 +55,44 @@ def identity(data,ip):
     need(isinstance(oid,str) and 8<=len(oid)<=100,'微信身份校验失败，请重试',403)
     return p,oid
 
+def allow_checkout(number):
+    scope = os.getenv('WX_PAY_TEST_ONLY', '0')
+    need(scope in ('0', '1'), '请核对支付范围配置', 503)
+    if scope == '1' or os.getenv('SMS_MODE') == 'allowlist':
+        allowed = {n.strip() for n in os.getenv('SMS_ALLOWLIST','').split(',') if n.strip()}
+        need(number in allowed, '当前仅向授权体验账号开放支付', 403)
+
+
+def sms_digest(number, oid, code):
+    # 使用单独的命名空间，64 字符字段里保留 240 位 HMAC。
+    return 'sms:' + digest('sms-code', number, oid, code)[:60]
+
+
 def send(data,ip):
     from . import pnvs
     pnvs.validate(phone(data.get('phone')))
     p,oid=identity(data,ip)
     limit(('minute:'+p,60,1),('phone:'+p,86400,8),('oid:'+oid,86400,10),
           ('ip:'+ip,3600,25),('total',86400,int(os.getenv('SMS_DAILY_LIMIT','300'))))
-    # 复用旧字段保存随机流水号。发送前先作废旧挑战，超时不恢复，避免新码被旧微信使用。
-    ref='pn1:'+secrets.token_hex(12)
-    now=tz.now()
+    out_id=secrets.token_hex(12)
+    pending='sending:'+out_id
+    end=tz.now()+timedelta(minutes=5)
+    # 清理任务必须保留发送中的记录。只有对应流水发送成功后才能参与核验。
     Challenge.objects.update_or_create(phone=p,defaults={
-        'owner':digest('owner',oid),'attempts':0,'expires':now,'digest':ref})
-    pnvs.send(p,ref[4:])
-    changed=Challenge.objects.filter(pk=p,digest=ref).update(expires=now+timedelta(minutes=5))
+        'owner':digest('owner',oid),'attempts':0,'expires':end,'digest':pending})
+    try:
+        if pnvs.provider() == 'sms':
+            from . import cloud_sms
+            code = f'{secrets.randbelow(1000000):06d}'
+            active = sms_digest(p,oid,code)
+            cloud_sms.send(p,out_id,code)
+        else:
+            pnvs.send(p,out_id)
+            active = 'pn1:'+out_id
+    except Exception:
+        Challenge.objects.filter(pk=p,digest=pending).delete()
+        raise
+    changed=Challenge.objects.filter(pk=p,digest=pending,expires__gt=tz.now()).update(digest=active)
     need(changed,'验证码已更新，请重新获取',409)
     return {'sent':True,'expiresIn':300,'retryAfter':60}
 
@@ -79,17 +104,22 @@ def authenticate(data,ip):
     pnvs.validate(phone(data.get('phone')))
     p,oid=identity(data,ip)
     limit(('verify:'+p,600,15),('verifyip:'+ip,600,60))
+    local = pnvs.provider() == 'sms'
     problem=None
     ok=False
     with transaction.atomic():
         c=Challenge.objects.select_for_update().filter(
             pk=p,expires__gt=tz.now(),attempts__lt=5,owner=digest('owner',oid),
-            digest__startswith='pn1:').first()
+            digest__startswith='sms:' if local else 'pn1:').first()
         if c:
             c.attempts+=1
             c.save(update_fields=['attempts'])
             try:
-                ok=pnvs.verify(p,c.digest[4:],code) and c.expires>tz.now()
+                if local:
+                    ok=hmac.compare_digest(c.digest,sms_digest(p,oid,code))
+                else:
+                    ok=pnvs.verify(p,c.digest[4:],code)
+                ok=ok and c.expires>tz.now()
             except Problem as exc:
                 problem=exc
             if ok:c.delete()

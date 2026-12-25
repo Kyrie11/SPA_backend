@@ -22,3 +22,6 @@ app.env
 *.cer
 *.der
 *.keystore
+
+*.key.*
+*AccessKey*.csv

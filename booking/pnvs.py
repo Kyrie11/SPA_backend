@@ -14,6 +14,12 @@ from darabonba.runtime import RuntimeOptions
 from .auth import need, Problem
 
 
+def provider():
+    name = os.getenv('SMS_PROVIDER', 'pnvs')
+    need(name in ('pnvs', 'sms'), '短信产品配置错误', 503)
+    return name
+
+
 def validate(phone=None):
     env = os.environ
     mode = env.get('SMS_MODE', 'off')
@@ -24,6 +30,10 @@ def validate(phone=None):
     need(len(env.get('SMS_SCHEME', '')) <= 20 and
          re.fullmatch(r'[1-9][0-9]{0,6}', env.get('SMS_DAILY_LIMIT', '300')),
          '短信方案或每日限额配置有误', 503)
+    if provider() == 'sms':
+        need(re.fullmatch('SMS_[0-9]+', env['SMS_TEMPLATE']), '普通短信需审核通过的 SMS_ 模板', 503)
+    else:
+        need(not env['SMS_TEMPLATE'].startswith('SMS_'), '请使用号码认证模板', 503)
     if mode == 'allowlist':
         allowed = {v.strip() for v in env.get('SMS_ALLOWLIST', '').split(',') if v.strip()}
         need(allowed and all(re.fullmatch('1[3-9][0-9]{9}', v) for v in allowed),

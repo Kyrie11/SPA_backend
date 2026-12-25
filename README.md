@@ -14,7 +14,7 @@ install -d -m 700 private
 test ! -e private/app.env && install -m 600 /实际可读的旧配置路径/app.env private/app.env
 ```
 
-使用 deploy/setup_site.py 导入新商户证书及私钥，位于 private/ 内。微信支付公钥随仓库保存于 deploy/wechat/pub_key.pub。服务器配置路径相对项目根目录解析，也支持绝对路径。不要复制 Nginx 的 TLS 私钥到项目。
+使用 deploy/setup_site.py pay 导入现有商户证书及私钥，位于 private/ 内。微信支付公钥随仓库保存于 deploy/wechat/pub_key.pub。服务器配置路径相对项目根目录解析，也支持绝对路径。不要复制 Nginx 的 TLS 私钥到项目。
 
 ## 2. 初始化（只需要已安装好的 Conda 和依赖）
 

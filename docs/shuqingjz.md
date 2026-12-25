@@ -1,106 +1,121 @@
-# shuqingjz.cn 上线操作单
+# shuqingjz.cn 部署与真机验收
 
-适用本次提供的原生微信小程序、Django 后台、Ubuntu Nginx、Conda 和用户级 shuhe.service。操作示例按服务器工程目录 /home/admin/code/SPA_backend、Gunicorn 127.0.0.1:8910 编写。执行前核对实际路径、用户、端口和服务管理方式。每段命令逐条执行，遇到错误先停下检查。此包没有改动你的远端仓库、ECS 或生产数据库。
+按当前机器的 Ubuntu、admin、Conda、用户级 shuhe.service、MySQL 和 127.0.0.1:8910 编写。下面用 Bash，Windows 开发电脑可使用 Git Bash。每个代码块逐行执行，异常时先处理原因。不要在 HTTP 页面提交管理密码。短信单测可以先于 HTTPS 配置进行。
 
-## 1　优先处理凭证与平台状态
+## 1　故障判断
 
-- RAM 截图已显示完整长期凭证。立即登录[阿里云 RAM](https://ram.console.aliyun.com/)停用泄露的全权限 AccessKey，审计操作记录、权限变更、资源和费用。若有现网依赖，同步替换。新建仅用于短信认证的程序访问用户，使用 deploy/pnvs-ram.json 授予 dypns:SendSmsVerifyCode 和 dypns:CheckSmsVerifyCode。不要为原全权限用户再生成全权限密钥来运行本站。
-- 更改已发出的服务器密码及其他复用密码，检查 SSH 登录与授权公钥。重置小程序 AppSecret。在[微信商户平台](https://pay.weixin.qq.com/)的账户中心 → API 安全，重新签发商户 API 证书、更新 APIv3 密钥，核对同一商户其他系统依赖并尽快作废已暴露的证书。密钥使用新的随机 32 位大小写字母和数字。核查交易与退款。不要将新凭证发到聊天或提交到 Git。
-- 上传证书的商户号、序列号和私钥已核对匹配。证书主体为新疆沐遥货物运输有限公司。请在商户平台确认真实经营主体、服务类目、上门按摩场景、收款账户和交易类小程序履约要求。商户已关联小程序仍需检查产品中心的 JSAPI 支付权限（小程序场景），已开通即可，无需公众号网页授权目录。
-- 阿里云域名截图显示实名还在注册局审核，不能据此确认已备案。先核实实名结果、域名持有人与备案主体、ICP备案/接入备案和小程序备案。中国内地服务器按适用要求办妥后再开展公网服务。根记录 @ 的 A 记录应指向 123.57.250.1。若使用 DNS 代理、CDN、负载均衡或 IPv6，TLS 证书必须在实际入口正确配置。此包默认 IPv4 直连。存在 AAAA 时要确认 IPv6 也能到达匹配的站点，避免错误解析。
-
-## 2　核对已写入的公开参数
-
-| 参数 | 已配置的值 |
+| 现象 | 结论和行动 |
 |---|---|
-| request 合法域名 | https://shuqingjz.cn |
-| 小程序 API | https://shuqingjz.cn/api |
-| 微信支付通知 | https://shuqingjz.cn/api/pay/notify |
-| 原管理后台 | https://123.57.250.1/admin/ |
-| 微信 AppID | wxc7509dfe67c4149b |
-| 直连商户号 | 1013282847 |
-| 微信支付公钥 ID | PUB_KEY_ID_0117544040432026122300292197004203 |
-| 平台公钥 | deploy/wechat/pub_key.pub，取自上传的 pub_key.zip，保留 PEM 编码。公钥可解析且与商户公钥不同，文件与 ID 是否配对仍需微信实际签名响应确认 |
-| 短信 | 号码认证服务 PNVS，恒创联众，模板 100001，默认方案，六位数字，有效期 5 分钟，60 秒重发，最多尝试 5 次 |
-| 初始短信限额 | 全站每 24 小时 30 次发送尝试，单号码每 24 小时 8 次。放量前按预算调整 SMS_DAILY_LIMIT |
+| refresh 最后出现 FAILED (errors=2) | 服务器多出 booking/test_rollout.py。压缩包里的 22 项测试与服务器的 25 项不同。保留服务器测试，修复旧会话白名单和发送中记录可能被 reconcile 删除的问题。以最后的 OK 或 FAILED 判断，测试刻意制造的 400、403、429、500、502 后面有 ok 属正常。原脚本失败后没有继续更新域名和重启服务。 |
+| nginx -t 成功，SAN 只列 IP | 已加载域名 80 站点。443 默认站点仍是 IP 证书，域名校验失败，Host 不符还会触发 444。要在同一 IP 上增加独立域名证书与 443 站点。微信商户证书与 HTTPS 无关。 |
+| Let's Encrypt 对正确 IP 报 HTTP 403 | 当次请求至少到达了一个 HTTP 入口。旧脚本先在 ECS 上两次取到临时文件才调用 Certbot，不能据此认定独立外网也能成功。可能是备案或接入拦截、WAF/CDN、外网访问策略，也可能是 Nginx 站点或文件权限。先做第 4 节对照测试。 |
+| 截图显示实名认证成功 | 域名实名已通过。截图没有证明网站 ICP 备案或阿里云接入已经完成。中国内地 ECS 请在阿里云 ICP 备案控制台核实网站备案、接入状态及适用的小程序备案。 |
 
-微信公众平台 → 开发管理 → 开发设置 → 服务器域名。request 栏只填写表中第一行，单域名不用分号、端口、/api 或回调路径。保存后在开发者工具重新获取项目信息，保持合法域名和证书校验开启。当前本地 PDF 未开启外网下载。其他网络域名可空，未来启用外部 guidePdf 再添加实际 downloadFile 域名。无需填写微信支付、微信登录和阿里云网关，这些由服务端访问。确认隐私保护指引包含手机号和定位用途。
+## 2　电脑推送，ECS 拉取
 
-## 3　开发电脑用 Git 提交更新
-
-压缩包内 SPA 是完整可导入小程序。SPA-backend 是完整后台。两个 .patch 文件以这次上传的 SPA-Pay-PNVS(1).zip 为基线，分别在含 manage.py 和含 app.js 的仓库根目录应用。以下假设解压文件夹与仓库同级且叫 SPA-shuqingjz。补丁与复制文件二选一。不要把整个项目包推到小程序目录。
-
-先确认 git status 工作区和暂存区干净。后端仓库执行以下命令。
+解压工程包后的目录叫 SPA-shuqingjz-fixed。以下默认它与已有的后端 Git 仓库同级。在含 manage.py 的本机 Git 仓库根目录执行。此处使用的是新包内的增量补丁，基线为本次上传的 SPA-backend。外层的 SPA 是完整小程序，配置已经匹配，前端无需应用补丁。
 
 ```bash
 git status --short
-git apply --check ../SPA-shuqingjz/backend.patch
-git apply --index ../SPA-shuqingjz/backend.patch
-git diff --cached --stat
 git ls-files -- private
+git apply --check --index ../SPA-shuqingjz-fixed/backend.patch
+git apply --index ../SPA-shuqingjz-fixed/backend.patch
 git diff --cached --check
-git commit -m "Configure shuqingjz.cn HTTPS, WeChat Pay and PNVS rollout"
+git diff --cached --stat
+git ls-files -- private '*.key' '*.pem' '*.p12' '*.env'
+git commit -m "Repair checkout and SMS, deploy HTTPS and sealed channel settings"
 git push
 ```
 
-git ls-files -- private 必须无输出。如果补丁检查失败，先核对仓库基线和路径，不要强制覆盖。可用完整后端目录比对合并，保留 .git、原 private/、数据库迁移历史、静态目录和本地其他改动。目标仓库若比上传项目更早，尤其缺少 booking/pnvs.py 时，用完整目录合并。仅提交检查过的源码、部署配置和公开公钥。外层目录与工程同仓库时，分别从仓库根目录按路径执行 git apply --directory=SPA-backend 和 git apply --directory=SPA，前提是实际文件夹同名。
+第一条和两次 git ls-files 应为空。若是单仓库，在其根目录给两条 git apply 增加 --directory=SPA-backend，路径按本地实际位置调整。如果只有旧文档不同，在尚未应用补丁的干净工作区，给两条 git apply 命令都增加 --exclude=README.md --exclude=docs/shuqingjz.md 即可跳过文档。若仍失败，不要强制覆盖。先比对完整 SPA-backend 和本地同名文件，合并差异，只提交代码、模板、公开公钥和 deploy/site.sealed。服务器特有的 booking/test_rollout.py 和数据库迁移均保留。
 
-小程序单独仓库同样执行 git apply --check 和 git apply --index，补丁换成 miniapp.patch。也可以直接在微信开发者工具中导入新包 SPA 目录。发布前必须重新编译上传，后端 git pull 不会更新小程序。
+**单独传一次解密文件。** 下载的 shuqingjz.key 放在仓库外，下面假定在 ~/Downloads。密文用随机 AES-256-GCM 密钥加密。这个文件可以解开所有随包凭据，勿推送、分享或放入小程序。传输前核对 SSH 主机指纹。服务器上本来就有 private/app.env，以下只写单独的解密文件。
 
-## 4　云服务器拉取并检查 Django
+```bash
+chmod 600 ~/Downloads/shuqingjz.key
+ssh admin@123.57.250.1 'cd /home/admin/code/SPA_backend && test -f private/app.env && test ! -L private && chmod 700 private && test ! -L private/shuqingjz.key && umask 077 && cat > private/shuqingjz.key && chmod 600 private/shuqingjz.key' < ~/Downloads/shuqingjz.key
+ssh admin@123.57.250.1
+```
 
-先备份数据库、私有配置、依赖环境及 Nginx 站点。命令以原 admin 用户登录执行，激活原项目 Conda 环境，勿以 root 启动 Django。若项目此前已运行下列用户服务，执行以下步骤。
+在服务器执行。先用原有流程备份数据库。下面备份环境文件与站点，均在仓库外。若 git status 显示服务端有自己的改动，先保存并合并。原配置文件不应被 Git 跟踪。
 
 ```bash
 cd /home/admin/code/SPA_backend
+umask 077
+backup="$HOME/shuhe-backup-$(date +%Y%m%d-%H%M%S)"
+mkdir -m 700 "$backup"
+cp -p private/app.env "$backup/app.env"
+sudo tar -C /etc -czf - nginx > "$backup/nginx.tar.gz"
+git rev-parse HEAD > "$backup/commit"
 git status --short
+git ls-files -- private
 git pull --ff-only
-systemctl --user status shuhe.service --no-pager
+git check-ignore private/app.env private/shuqingjz.key
+source "$HOME/miniconda3/etc/profile.d/conda.sh"
 conda activate "$(sed -n '2p' private/conda.paths)"
+systemctl --user is-active shuhe.service
 bash deploy/refresh.sh
+```
+
+如用户服务和路径与日志一致，刷新会安装依赖、运行所有测试、检查迁移、写域名、重启并验证数据库健康。没有自动迁移或清库。若仍失败，查看完整 traceback 和以下命令输出。没有 private/conda.paths 时用原 Conda 环境名激活，先执行 bash deploy/spa.sh init。不要同时启动第二套 Gunicorn。
+
+```bash
+git status --short -- booking/test_rollout.py
+python manage.py test booking --settings=spa.test_settings -v 2
+journalctl --user -u shuhe.service -n 40 --no-pager
+```
+
+之后每次新登录都需要回到后端目录并激活原环境。以后常规更新仅需 git pull --ff-only 和 bash deploy/refresh.sh，现有 private 不随 Git 更新。
+
+## 3　先测试阿里云短信
+
+在阿里云控制台确认购买的是哪一个产品。下面两条路线选一条，各发送一条真实短信，可能产生费用。只输入已获同意的测试手机号和收到的六位验证码。命令使用数据库限流，无需域名证书、微信登录或小程序 AppSecret。不写入客户、不产生登录会话，不会切换线上短信模式。不要与小程序同时向同一号码请求验证码。
+
+**A　号码认证服务 PNVS → 短信认证**。原工程使用此方式。确认控制台已开通、余额可用、赠送签名“恒创联众”和模板 100001 可用。若实际不同，加 --sign 和 --template 指定控制台配对值。
+
+```bash
+python deploy/setup_site.py sms-test
+```
+
+**B　短信服务 SMS → 国内短信**。需要已通过审核的验证码签名和对应模板，当前支持模板中仅有一个变量 `${code}`，有效期文案应为 5 分钟。按实际值输入以下两个非密钥参数。同一终端保留 SIGN 与 TEMPLATE 供第 5 节使用。
+
+```bash
+read -r -p '已审核的签名名称（不带方括号） ' SIGN
+read -r -p '验证码模板 CODE（SMS_开头） ' TEMPLATE
+python deploy/setup_site.py sms-test --provider sms --sign "$SIGN" --template "$TEMPLATE"
+```
+
+RAM 默认读取密文中的截图转录值。若遇 InvalidAccessKeyId 或 SignatureDoesNotMatch，核对原 CSV 与服务器时间，勿连续试发。可将阿里云原始 CSV 通过 SSH 放到 private/ram.csv 并 chmod 600，脚本将优先读取 CSV。若服务器原 app.env 已有准确的两项 RAM 值，在 sms-test、inspect、sms 命令后添加 --existing-ram 即可直接复用。所有选项都不要求输入新的 RAM 密钥。权限错误查对应产品授权，模板错误查签名、模板及变量。短信发出后等至少 60 秒再在小程序请求新验证码。
+
+## 4　定位 HTTP 403 并启用 HTTPS
+
+先确认 @ 的 A 为 123.57.250.1，存在 AAAA 时 IPv6 必须能访问同一站点，本包模板默认只监听 IPv4。检查安全组、防火墙允许公网 TCP 80、443。只将 8910 和数据库用于内部。按提供的 nginx -T 结果，域名 80 站点已经存在，使用 --existing-http。不要再创建第二个同名 80 站点。
+
+```bash
 bash deploy/https.sh check
 ```
 
-没有 private/conda.paths 时改用 conda activate 实际环境名。refresh.sh 针对已装用户服务和已有 private/app.env，执行安装依赖、离线测试、检查迁移、合并域名及 AppID、重启并验证本机接口。不会新建数据库、执行迁移或清空旧数据。若没有使用用户服务，跳过 refresh.sh，在原环境按顺序执行以下命令，然后用线上原有进程管理器重启。后续所有 systemctl --user 命令也相应替换，避免两套进程占端口或重复查单。
+首次域名未配置时新版 check 会明确报错并返回非零，这是诊断结果。继续核对已有站点和上次真实请求的日志。
 
 ```bash
-python -m pip install -r requirements.txt
-python -m pip check
-python manage.py test booking --settings=spa.test_settings
-python manage.py check --database default
-python manage.py migrate --check
-python deploy/setup_site.py domain
+sudo cat /etc/nginx/conf.d/shuhe-domain-http.conf
+sudo diff -u /etc/nginx/conf.d/shuhe-domain-http.conf deploy/shuqingjz-http.conf
+sudo grep -F '/.well-known/acme-challenge/' /var/log/nginx/access.log | tail -20
+sudo tail -40 /var/log/nginx/error.log
+sudo nginx -t && sudo systemctl reload nginx
+bash deploy/https.sh probe --existing-http
 ```
 
-若已有配置放在其他位置，先核实正在使用的 SPA_ENV，统一至项目 private/app.env 再用向导。保留原 DJANGO_SECRET_KEY 与数据库连接。不要在系统环境中重复设置同名变量。新装环境另见 README.md。原项目没有模型改动，现有库不要重建、强行标记迁移或重新执行 seed。
+diff 相同则无输出。保持 probe 窗口打开，把它打印的 curl 命令复制到独立外网电脑上，例如用手机热点，Windows 用 curl.exe。按脚本提示在另一个 SSH 窗口搜索同一随机串，对照来源 IP 和时间。完成后回车清理。旧的 Certbot 随机路径已失效，不能用旧路径复测。
 
-## 5　修正 HTTPS 和 Nginx
+| 结果 | 后续操作 |
+|---|---|
+| 回环失败 | 确认 80 虚拟主机和下面的 location，检查 namei -l /var/www/shuhe-acme/.well-known/acme-challenge 与 Nginx 错误日志。目录要允许 worker 穿越，文件应可读。 |
+| 回环 200，外网 403，源站无对应外网记录 | 先确认该站点开启了访问日志和实际路径，再看外网返回页面是否有备案提示，核实阿里云备案、接入、WAF、防火墙、代理及地区策略。无日志本身不能证明备案拦截。 |
+| Nginx 记录外网 403 | 根据 error.log 区分权限拒绝、访问控制、错误 location 和安全模块，仅修正验证目录。 |
+| 外网 200 且正文完全一致，CA 仍 403 | 对照 CA 实际请求时间及 token、所有 A/AAAA、CDN 各节点和境外访问限制。使用下方测试 CA，必要时改用 DNS 验证。 |
 
-curl 60 表示服务器发送的证书不覆盖请求主机名。原 IP 站点为默认站点，遇到其他 Host 返回 444，会直接断开连接。给域名单独签发覆盖 shuqingjz.cn 的 TLS 证书，不能用商户 API 证书或只覆盖 IP、www 或泛域名的证书代替根域名证书。不要用 curl -k。
-
-核对上一步 check 输出。确认 Nginx 在 http 上下文引入 /etc/nginx/conf.d/*.conf，安全组及防火墙允许 80/443，8910 及数据库不公开。以下按实际情况选择一条路线。
-
-### A　只有原 IP 站点，没有明确的 shuqingjz.cn 站点
-
-HTTP 能访问也可能是默认站点。先查现有 Certbot，已安装时不要重复安装另一套。
-
-```bash
-command -v certbot
-# 仅未安装时执行以下两条
-sudo apt-get update
-sudo apt-get install -y certbot
-# 先签发域名证书，再加载独立 HTTPS 站点
-bash deploy/https.sh issue
-bash deploy/https.sh enable
-sudo certbot renew --cert-name shuqingjz.cn --dry-run
-systemctl list-timers --all | grep -i certbot
-```
-
-按 Certbot 提示输入联系邮箱并确认条款。检查续期 timer 或 cron 已启用。apt 安装且存在 certbot.timer 时可执行 sudo systemctl enable --now certbot.timer。签发使用 HTTP-01，临时放置公开验证文件。新 80 站点将常规请求跳转至 HTTPS，证书签发前 HTTPS 尚未可用。已有证书且路径与站点模板一致时可直接 enable，核对 80 站点和续期方式即可。
-
-### B　已经有域名的 80 站点
-
-不要重复创建同名站点。按 check 输出找到实际 80 配置，备份并在其 server 内加以下段。已有全局 return 时把跳转放到 location / 中，验证路径要能直接访问。保留原 HTTP 站点已有业务。
+若已有 80 模板不同，保留业务，在对应 server 内合并这段，普通跳转放在 location / 内。之后 nginx -t、reload 并重新 probe。
 
 ```nginx
 location ^~ /.well-known/acme-challenge/ {
@@ -109,93 +124,151 @@ location ^~ /.well-known/acme-challenge/ {
 }
 ```
 
+**HTTP-01 首选路径**。仅外网检查通过后执行，trial 通过再正式签发。
+
 ```bash
-sudo nginx -t && sudo systemctl reload nginx
+bash deploy/https.sh trial --existing-http
 bash deploy/https.sh issue --existing-http
-# 仅没有同名 443 站点时运行
-bash deploy/https.sh enable
 ```
 
-若服务器不能经自身公网 IP 回环访问，脚本可能在公网验证处停止。从外部网络确认 HTTP-01 验证目录可达后，可手动执行下列签发命令，再按实际 443 配置加载。
+**DNS-01 备用路径**。若 HTTP 验证受限，可改用以下命令证明域名控制权。两条签发路径选一种。DNS 签发不能解除网站备案阻断或解决 443 访问问题。不要给 Certbot 配置全权限 RAM 密钥。
 
 ```bash
-sudo certbot certonly --webroot -w /var/www/shuhe-acme --cert-name shuqingjz.cn -d shuqingjz.cn
+sudo certbot certonly --manual --preferred-challenges dns --cert-name shuqingjz.cn -d shuqingjz.cn
 ```
 
-### C　已经有域名的 443 站点，或入口为阿里云证书
-
-不要新增冲突的 server。按实际证书位置修改原站点的 ssl_certificate 和 ssl_certificate_key。使用完整链与对应的 TLS 私钥。合并 deploy/shuqingjz.cn.conf 的代理头、/api/ 路由和通知路由。limit_req_zone 应在 http 上下文，不能写进 server。原有站点主页按需保留。域名站点不能继承只允许 IP Host 的 444 判断。若 IP 和域名共用一个 server，请先拆开保留原 IP 站点。负载均衡或 CDN 在前端终止 TLS 时，需要在其监听器配置域名证书及回源 Host。此路线自行维护续期与重载。
+在阿里云云解析 DNS 为 shuqingjz.cn 增加 TXT，主机记录 _acme-challenge，值按本次 Certbot 提示。在另一终端执行以下命令，确认公网 TXT 与提示一致后回原终端按回车。签发后清理此次 TXT。手动 DNS 模式没有验证钩子不能无人值守续期，需在证书到期前提前重做 DNS 签发并重载，或改用自动化方案。
 
 ```bash
-sudo nginx -t && sudo systemctl reload nginx
+dig +short TXT _acme-challenge.shuqingjz.cn
+```
+
+**两种路径签发成功后**，先核对证书路径，以下按需要从域名打开管理后台编写。--admin 会公开该域名的后台登录入口并将根路径跳转到 /admin/，保留原 IP 入口。若只希望域名服务小程序，跳过 static 和 acl 并把 enable --admin 改为 enable，此时域名 /admin/ 返回 404。首次启用选好模式，已有不同内容的站点不会被覆盖。
+
+```bash
+sudo certbot certificates
+bash deploy/spa.sh static
+bash deploy/spa.sh acl www-data
+bash deploy/https.sh enable --admin
+bash deploy/https.sh check
 bash deploy/https.sh verify
+systemctl list-timers --all | grep -i certbot
 ```
 
-verify 假设域名在本机 Nginx 直接终止 TLS。外部网关终止 TLS 时单独执行下节公网检查。不要把整个 deploy 目录加载到 Nginx，尤其不要再装一次原 nginx.conf。脚本新增文件位于 /etc/nginx/conf.d/shuhe-domain-http.conf 和 shuhe-domain-https.conf，续期重载钩子位于 /etc/letsencrypt/renewal-hooks/deploy/shuhe-nginx。
-
-## 6　外网验证及短信联调
-
-在开发电脑或其他网络也执行一次。Windows PowerShell 中将 curl 写作 curl.exe。
+www-data 为 Ubuntu 默认 Nginx worker，按实际用户替换。缺少 setfacl 时先运行 sudo apt-get install -y acl。仅 HTTP 自动续期路线再执行下列测试。原 IP 证书日志显示到 2026-12-30 21:56:44 UTC 截止，应独立核对原 IP 证书续期与 Nginx 重载，新增域名不会延长 IP 证书有效期。
 
 ```bash
-curl -i https://shuqingjz.cn/api/health
-curl -i https://123.57.250.1/api/health
-curl -i -H 'Content-Type: application/json' -d '{}' https://shuqingjz.cn/api/pay/notify
+sudo certbot renew --cert-name shuqingjz.cn --dry-run
+```
+
+在外网电脑执行。预期 SAN 包含 DNS:shuqingjz.cn，健康接口返回 200 和 ok=true，未签名通知返回 400 与 invalid notification。如 ECS 无法通过自身公网地址回环，在外网核对并检查本机 --resolve 结果，不要跳过证书校验。
+
+```bash
 openssl s_client -connect shuqingjz.cn:443 -servername shuqingjz.cn </dev/null 2>/dev/null | openssl x509 -noout -dates -ext subjectAltName
+curl -i https://shuqingjz.cn/api/health
+curl -i https://shuqingjz.cn/api/catalog
+curl -i -H 'Content-Type: application/json' -d '{}' https://shuqingjz.cn/api/pay/notify
 ```
 
-两个健康检查预期 200 和 ok=true。无签名通知预期 400 和 invalid notification。域名 SAN 应含 DNS:shuqingjz.cn。独立新站点的根路径显示小程序服务入口，/admin/ 返回 404，后台仍从 IP 打开。若域名与 IP 返回不同的后端状态，检查 DNS、代理端口、Nginx 生效站点和服务器时间。不要将未经脱敏的 nginx -T 输出或日志发给他人。
+## 5　真机短信登录
 
-在服务器后端根目录配置短信。按提示输入截图所用的完整测试号码、新 AppSecret、新专用 RAM ID 和 Secret，输入均不回显。原始密钥不经 Git 或命令行参数。
+微信公众平台 → 开发管理 → 开发设置 → 服务器域名，在 request 合法域名中只填写 https://shuqingjz.cn 。开发者工具导入 SPA 目录，用 AppID wxc7509dfe67c4149b，重新获取项目信息并编译，保持域名与证书校验开启。真机预览或上传体验版并配置体验成员。界面需要定位时按实际用途配置隐私保护指引和接口权限。
 
 ```bash
+python deploy/setup_site.py inspect
+```
+
+inspect 不请求第三方。优先使用 private/app.env 的 WX_APP_SECRET，或当前进程中已经设置的同名变量，也支持 private/wx_app_secret 中仅包含原值的文件。附件未包含该值。若服务器也没有，从开发电脑已有的原值文件传一次，无需手输新密钥。如果原值从未保存且服务器没有，微信登录会停在这里。AppID、APIv3 密钥和支付私钥无法代替它。以下仅在缺失时从电脑执行，文件名按实际改。
+
+```bash
+ssh admin@123.57.250.1 'cd /home/admin/code/SPA_backend && umask 077 && test ! -e private/wx_app_secret && cat > private/wx_app_secret' < ~/Downloads/wx_app_secret
+```
+
+回到服务器，选第 3 节相同的一种模式。只会要求输入完整白名单手机号。切换后其他号码无法新登录、下单或拉起支付。若有现网业务，先安排维护窗口。
+
+```bash
+# A，号码认证
 python deploy/setup_site.py sms
+```
+
+```bash
+# B，普通短信，SIGN 和 TEMPLATE 使用第 3 节的值
+python deploy/setup_site.py sms --provider sms --sign "$SIGN" --template "$TEMPLATE"
+```
+
+```bash
 python manage.py preflight --only sms
 systemctl --user restart shuhe.service
+systemctl --user is-active shuhe.service
+bash deploy/https.sh verify
+journalctl --user -u shuhe.service -f
 ```
 
-用真机体验版请求验证码，核对阿里云号码认证服务的发送记录和计费。先试错码，再用正确验证码登录，并检查同一码不能二次使用。登录依赖微信 code2session。如果失败，核对 AppID、AppSecret、服务器出站网络、微信错误码、阿里云套餐余额及 RAM 权限。这里只向指定手机开放短信，仍按真实服务计费。控制台快速测试成功不能替代小程序登录测试。
+真机“我的 → 注册 / 登录”，输入白名单手机号，获取验证码，输入最新六位验证码登录，再检查“我的订单”。Ctrl+C 结束看日志。独立测试收到的验证码不能用于微信登录，必须在小程序重新获取。每次请求使用新的 wx.login 临时码。遇到微信身份校验失败，检查 AppID、对应原 AppSecret、服务器出网以及日志中的微信 errcode。若返回 403 核对测试号码，429 等待限流窗口，不要反复点击。默认同号码每分钟一次、每 24 小时 8 次，全站新配置 30 次，保留服务器已有的总额度。登录与微信 OpenID 绑定。
 
-## 7　收款联调与正式开放
+## 6　微信支付与回调
 
-将重新签发的商户证书原始 ZIP 通过 SSH 私下传入服务器。压缩包应有 apiclient_cert.pem 和 apiclient_key.pem。服务器 private/ 已设为仅当前用户可读写。以下命令在开发电脑执行，按实际修改本地文件名。
+先在商户平台核对直连商户号 1013282847、AppID 关联、JSAPI/小程序支付权限、实际收款主体和经营类目。核对经授权的真实订单金额与退款安排。白名单是访问限制，成功支付会真实扣款。原定价保留 24 元车费、会员折扣及优惠券，没有改成一分钱。服务或技师列表为空时先在管理后台核对启用状态和价格。
+
+| 项目 | 生效位置 |
+|---|---|
+| 商户 API 证书序列号 | 650FA0D234455AC091892AC7A40852ACBB1BB6AE |
+| 商户签名证书和私钥 | pay 命令写入 private/cert-序列号.pem 和 private/key-序列号.pem，权限 600 |
+| 微信支付平台公钥 | deploy/wechat/pub_key.pub，已与 pub_key.zip 比对 |
+| 平台公钥 ID | PUB_KEY_ID_0117544040432026122300292197004203，需商户平台核对归属 |
+| APIv3 密钥、RAM 和微信登录配置 | private/app.env，按步骤合并，旧值在 private/app.env.bak-* |
+| 回调地址 | https://shuqingjz.cn/api/pay/notify，由服务器预下单时传入 |
+
+证书 ZIP 中的 PEM 用于商户签名，APIv3 密钥用于解密通知。无需上传 P12。确认系统时钟同步、原用户对账任务已经安装。若已经有其他对账计划，避免启动两套。
 
 ```bash
-scp ./merchant-new.zip admin@123.57.250.1:/home/admin/code/SPA_backend/private/merchant-new.zip
-```
-
-回到已激活原环境的服务器后端目录，执行下列命令。向导自动从证书读取序列号，核对商户号及私钥，按序列号存放文件。按提示输入新的 APIv3 密钥。切勿将短信 Secret 或小程序 AppSecret 填在这里。
-
-```bash
-chmod 600 private/merchant-new.zip
-python deploy/setup_site.py pay private/merchant-new.zip
+timedatectl status
+python deploy/setup_site.py pay
 python manage.py preflight
 systemctl --user restart shuhe.service
+systemctl --user cat shuhe-reconcile.timer
 bash deploy/spa.sh payments
-systemctl --user list-timers shuhe-reconcile.timer
-journalctl --user -u shuhe-reconcile.service -n 30 --no-pager
-```
-
-payments 仅用于已按原 README 安装用户服务及定时任务的系统。其他环境每分钟单实例执行 python manage.py reconcile，避免重复启动。preflight 只检查本地配置，不能证明商户授权、APIv3 密钥或公钥 ID 与微信线上匹配。
-
-- 白名单限制已登录账号的注册手机号，修改订单联系手机号不能获得支付权限。所有成功的测试支付都会真实扣款。原车费 24 元、会员折扣和优惠券逻辑保留。交易前核对真实服务内容、预约人员、应付金额及退款安排。
-- 先退出收银台，订单应维持待支付。继续支付时会先查单。完成一笔授权真实订单后，在商户平台、后台订单和小程序三方核对订单号、交易号、金额及收款主体。确认支付通知成功返回 204 或查单完成补记。后台只应有一条支付确认。若记录来源为 query，仅证明查单成功，仍需在平台或网关验证回调链路。
-- 微信通知不得跳转、要求登录、拦截或改写请求体。若已扣款，先查单，不能重复付款。已支付退款由商户平台人工办理并核账，本次未加自动退款、分账和结算对账。若微信要求单独的交易类履约上报，须另外完成，后台标记服务完成不会自动上传到微信。
-- 已有公开业务或其他应用共用数据库时，注意白名单会限制原用户，按维护窗口切换。凭证更新会在 private/ 留下受限备份，核对新配置生效后妥善清理失效的备份及中转 ZIP。正常 git pull 不会替换 private/app.env，无需每次重跑向导。
-
-确认业务资质、收款、退款流程和短信均已验收，核对 SMS_DAILY_LIMIT 及预算告警后，才在服务器执行以下命令。需手动输入 LIVE 确认。
-
-```bash
-python deploy/setup_site.py live
-python manage.py preflight --live
-systemctl --user restart shuhe.service
+systemctl --user list-timers --all shuhe-reconcile.timer
 bash deploy/https.sh verify
 ```
 
-如需暂停新收款，运行 python deploy/setup_site.py stop-pay 并重启 Web。暂停短信使用 stop-sms。暂停支付不会停止已产生订单的回调、补查及关单。保留交易记录和定时任务，不能用旧库覆盖新收入。
+若原用户服务缺少 timer，且服务目录、环境和管理方式与本指南一致，安装这两个单元后重新执行 payments。
 
-## 8　验证范围
+```bash
+mkdir -p "$HOME/.config/systemd/user"
+install -m 600 deploy/shuhe-reconcile.service deploy/shuhe-reconcile.timer "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+bash deploy/spa.sh payments
+```
 
-本地通过 Django 22 项、小程序 Node.js 8 项测试，使用临时 RSA 证书、SQLite 和模拟的第三方响应。另在本地 Nginx 1.26.3 与 Django 上复现原域名校验错误，并验证新配置并存、域名与 IP 健康检查、未签名通知拒绝、HTTP 验证目录和跳转。测试使用临时证书、本机端口和本机路由。未在生产服务器签发证书、操作 MySQL 或发起真实交易。
+1. 真机登录后选择已启用的服务、技师和可用时段，填写宁波市完整地址及联系人，检查实际应付金额。下单后退出收银台，查看订单仍为“待支付”。
+2. 在同一订单继续支付。核对收款商户和金额后，仅对本人授权的真实订单确认一次。已经扣款但状态未更新时先查单，不要重复支付。
+3. 对照微信商户平台、小程序和 Django 后台，核对订单号、交易号、金额。预期状态 booked，支付确认记录只有一条。查看以下日志及数据库摘要。输入商户订单号，不输入密码或支付密钥。
 
-[小程序支付接入](https://pay.wechatpay.cn/doc/v3/merchant/4015459512) · [微信密钥泄露处置](https://pay.wechatpay.cn/doc/v3/merchant/4012073693) · [阿里云短信认证](https://help.aliyun.com/zh/pnvs/user-guide/sms-authentication-service/) · [阿里云域名备案](https://help.aliyun.com/zh/icp-filing/basic-icp-service/support/for-the-record-domain-faq/) · [Nginx HTTPS](https://nginx.org/en/docs/http/configuring_https_servers.html) · [Certbot](https://eff-certbot.readthedocs.io/en/stable/using.html)
+```bash
+sudo tail -20 /var/log/nginx/shuhe-notify.log
+journalctl --user -u shuhe-reconcile.service -n 30 --no-pager
+journalctl --user -u shuhe.service -n 40 --no-pager
+read -r -p '本次 SH 开头的商户订单号 ' ORDER_NO
+ORDER_NO="$ORDER_NO" python manage.py shell -c 'import os; from booking.models import Order,Receipt; n=os.environ["ORDER_NO"]; print(Order.objects.filter(pk=n).values("id","status","total","transaction_id","paid_at").first()); print(list(Receipt.objects.filter(order_id=n).values("channel","created")))'
+```
+
+total 单位为分。通知日志仅记录时间、方法和 HTTP 状态，正常签名通知预期 POST 204 204。verify 产生的 400 是故意发出的无签名请求。channel 为 notify 表示通知先确认，为 query 表示查单先确认，仍需独立核实回调 204。出现 400 检查公钥 ID、平台公钥、时间、APIv3 密钥和代理是否原样转发，500 检查金额、付款人、商户和订单状态。若需退款在商户平台办理并核账，当前代码没有自动退款。
+
+## 7　暂停测试与保管
+
+如需暂停，用以下命令按需停用。不要关掉回调与已产生订单的查单任务，切勿用旧数据库覆盖新交易。
+
+```bash
+python deploy/setup_site.py stop-pay
+python deploy/setup_site.py stop-sms
+systemctl --user restart shuhe.service
+```
+
+解密文件只在 inspect、导入和相应的测试命令使用，正常 Web 与查单服务不读取它。验收后可将它移至仓库外的受限离线存储。请单独保管含密钥的备份，切勿上传或打印 app.env、CSV、密钥文件和原始请求。已展示的全权限 RAM 凭据暴露风险很高，建议审计操作记录和费用、尽快缩减权限并轮换已披露的密钥，以上测试步骤没有强制重置。项目附有用于 PNVS 或普通短信的最小权限策略示例 deploy/pnvs-ram.json 和 deploy/sms-ram.json。
+
+## 8　验证范围和官方参考
+
+本地以 SQLite、模拟第三方接口和隔离配置测试。没有登录 ECS 或第三方控制台，未签发真实证书、发送短信或扣款。脚本的本地检查无法确认公网是否被拦截、截图识别值是否能通过阿里云认证、微信公钥 ID 是否对应上传的公钥或 APIv3 密钥是否线上有效。
+
+[阿里云备案阻断排查](https://help.aliyun.com/zh/icp-filing/basic-icp-service/web-site-for-the-record-to-block-1) · [Let’s Encrypt 验证方式](https://letsencrypt.org/zh-cn/docs/challenge-types/) · [Certbot 手册](https://eff-certbot.readthedocs.io/en/stable/using.html) · [Nginx HTTPS](https://nginx.org/en/docs/http/configuring_https_servers.html) · [阿里云短信选型](https://help.aliyun.com/zh/sms/product-overview/selection-guide-for-short-message-service-and-sms-verification-service) · [PNVS 短信认证](https://help.aliyun.com/zh/pnvs/user-guide/sms-authentication-service/) · [微信小程序支付下单](https://pay.wechatpay.cn/doc/v3/merchant/4012791897)
